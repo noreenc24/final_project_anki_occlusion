@@ -1,0 +1,6 @@
+{
+  "manifest_version": 3,
+  "name": "PDF Occlusion Clipper",
+  "version": "0.0.1",
+  "description": "Clip a diagram from a PDF in Chrome and turn it into Anki image occlusion cards."
+}
