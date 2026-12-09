@@ -115,3 +115,8 @@ export async function addImageOcclusionNote({ deck, model, imageFilename, occlus
     },
   });
 }
+
+// Delete notes (and all their cards) by ID. Used by the Undo button.
+export async function deleteNotes(ids) {
+  return invoke("deleteNotes", { notes: ids });
+}

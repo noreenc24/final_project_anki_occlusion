@@ -34,9 +34,11 @@
 import { boxesToOcclusionField } from "../lib/occlusion.js";
 import {
   requestPermission,
+  deckNames,
   findImageOcclusionModel,
   storeMediaFile,
   addImageOcclusionNote,
+  deleteNotes,
 } from "../lib/anki.js";
 
 const hint = document.getElementById("hint");
@@ -48,9 +50,13 @@ const addButton = document.getElementById("add");
 const notice = document.getElementById("notice");
 const noticeText = document.getElementById("notice-text");
 const undoButton = document.getElementById("undo");
+const deckSelect = document.getElementById("deck");
 
 const MIN_DRAG = 10; // image pixels. Smaller than this in both directions = a click, not a drag.
-const DECK = "Default"; // temporary: Step 7 replaces this with the deck dropdown
+const FIRST_USE_DECK = "Default"; // preselected until you've sent a card once (every Anki profile has it)
+const CLOSE_DELAY_MS = 4000; // how long the "cards added" notice (and its Undo) stays before the tab closes
+const MASK_HINT =
+  "Drag a box over each label. Click a box to delete it. Ctrl/Cmd+Z undoes. Enter adds to Anki. Esc closes.";
 
 // "crop" -> "mask" -> "sending" -> "done" (or back to "mask" if sending fails).
 // Stays null if there's no screenshot.
@@ -61,6 +67,8 @@ let dragStart = null; // where the current drag began, in image pixels
 let selection = null; // the rectangle being dragged, { x, y, w, h } in image pixels
 let boxes = [];       // the occlusion boxes, [{ x, y, w, h }, ...] in the cropped image's pixels
 let history = [];     // copies of `boxes` from before each change, newest last (for undo)
+let lastNoteId = null; // ID of the note we just added, for the Undo button
+let closeTimer = null; // the pending auto-close, so Undo can cancel it
 
 // STEP 2: Load the screenshot
 
@@ -83,6 +91,7 @@ if (!capture) {
 
   stage = "crop";
   hint.textContent = "Drag around the diagram to crop it, or press Enter to use the whole screenshot. Esc closes.";
+  loadDecks(); // no await: the screenshot is usable while Anki answers
 }
 
 // ---------- Mouse and keyboard (crop: Step 3, mask: Step 4) ----------
@@ -129,14 +138,19 @@ window.addEventListener("keydown", (e) => {
     cropTo({ x: 0, y: 0, w: screenshot.naturalWidth, h: screenshot.naturalHeight });
   } else if (e.key === "Enter" && stage === "mask" && !dragStart) {
     sendToAnki();
-  } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && stage === "mask") {
+  } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
     e.preventDefault();
-    undo();
+    if (stage === "mask") undo(); // undo the last box change
+    else if (stage === "done") undoLastNote(); // same as clicking Undo in the notice
   }
 });
 
 document.getElementById("cancel").addEventListener("click", closeEditor);
 addButton.addEventListener("click", sendToAnki);
+undoButton.addEventListener("click", undoLastNote);
+// After picking a deck, give the keyboard back to the page so Enter sends instead of
+// reopening the dropdown.
+deckSelect.addEventListener("change", () => deckSelect.blur());
 
 // ---------- Drawing ----------
 
@@ -177,8 +191,7 @@ function cropTo({ x, y, w, h }) {
   history = [];
   draw();
   updateCount();
-  hint.textContent =
-    "Drag a box over each label. Click a box to delete it. Ctrl/Cmd+Z undoes. Enter adds to Anki. Esc closes.";
+  hint.textContent = MASK_HINT;
 }
 
 // The cropped image, every box, and (while dragging) a dashed outline of the new box.
@@ -248,8 +261,10 @@ async function sendToAnki() {
   if (stage !== "mask" || boxes.length === 0) return;
   stage = "sending"; // blocks drawing, undo, and a second Enter while we wait
   addButton.disabled = true;
+  deckSelect.disabled = true;
   notice.hidden = true;
   hint.textContent = "Sending to Anki…";
+  const deck = deckSelect.value;
 
   try {
     await requestPermission();
@@ -261,25 +276,72 @@ async function sendToAnki() {
 
     // Boxes are in the cropped image's pixels; occlusion.js turns them into fractions.
     const occlusion = boxesToOcclusionField(boxes, cropped.width, cropped.height);
-    await addImageOcclusionNote({ deck: DECK, model, imageFilename, occlusion });
+    lastNoteId = await addImageOcclusionNote({ deck, model, imageFilename, occlusion });
+
+    // Remember this deck for next time. storage.local survives Chrome restarts.
+    await chrome.storage.local.set({ lastDeck: deck });
 
     stage = "done";
     const cards = boxes.length === 1 ? "1 card" : `${boxes.length} cards`;
-    showNotice(`${cards} added to ${DECK}`);
-    hint.textContent = "Added. (Undo and closing the tab come in Step 7.) Esc closes.";
+    showNotice(`${cards} added to ${deck}`, { undo: true });
+    hint.textContent = `Added. Returning to your page in ${CLOSE_DELAY_MS / 1000} s. Undo to keep editing.`;
+    closeTimer = setTimeout(closeEditor, CLOSE_DELAY_MS);
   } catch (err) {
     stage = "mask";
     showNotice(err.message, { error: true });
     hint.textContent = "Couldn't add the note. Fix the problem, then press Enter to try again. Esc closes.";
+    deckSelect.disabled = false;
     updateCount(); // turns Add back on
   }
 }
 
-// The green notice (or red, for errors) above the bar.
-function showNotice(text, { error = false } = {}) {
+// ---------- Deck dropdown and Undo (Step 7) ----------
+
+// Fill the deck dropdown from Anki and preselect the last deck used ("Default" the first time).
+async function loadDecks() {
+  const { lastDeck } = await chrome.storage.local.get("lastDeck"); // undefined until the first send
+  let names;
+  try {
+    await requestPermission();
+    names = await deckNames();
+  } catch (err) {
+    // Anki isn't reachable. Offer the remembered deck so you can keep working;
+    // pressing Enter will show this same error until Anki is open.
+    names = [lastDeck ?? FIRST_USE_DECK];
+    showNotice(err.message, { error: true });
+  }
+
+  // new Option(text, value) makes an <option>; replaceChildren swaps them all in at once.
+  deckSelect.replaceChildren(...names.map((name) => new Option(name, name)));
+  // The remembered deck if it still exists, else "Default", else whatever comes first.
+  deckSelect.value = [lastDeck, FIRST_USE_DECK].find((d) => names.includes(d)) ?? names[0];
+  deckSelect.disabled = stage === "sending" || stage === "done";
+}
+
+// Delete the note we just added and go back to editing the same boxes.
+async function undoLastNote() {
+  if (stage !== "done") return;
+  clearTimeout(closeTimer); // stay open: you're probably about to fix something
+  stage = "sending"; // block input while Anki deletes
+  try {
+    await deleteNotes([lastNoteId]);
+    stage = "mask";
+    showNotice("Note deleted from Anki. Edit the boxes or deck, then press Enter to add again.");
+    hint.textContent = MASK_HINT;
+    deckSelect.disabled = false;
+    updateCount(); // turns Add back on
+  } catch (err) {
+    stage = "done"; // the note still exists; let them try Undo again
+    showNotice(`Couldn't undo: ${err.message}`, { error: true, undo: true });
+    hint.textContent = "The note is still in Anki. Try Undo again, or press Esc to leave it.";
+  }
+}
+
+// The green notice (or red, for errors) above the bar, optionally with the Undo button.
+function showNotice(text, { error = false, undo = false } = {}) {
   noticeText.textContent = text;
   notice.classList.toggle("error", error); // add the class if error is true, remove it if false
-  undoButton.hidden = true; // the Undo button comes in Step 7
+  undoButton.hidden = !undo;
   notice.hidden = false;
 }
 
@@ -317,7 +379,12 @@ function clamp(value, min, max) {
 }
 
 // Close this editor tab. Used by Esc and Cancel at any stage; nothing is sent to Anki.
+// Switches to the page the screenshot came from first, so you always land back on it.
 async function closeEditor() {
+  if (capture) {
+    // .catch: if you closed the PDF tab meanwhile, just close the editor.
+    await chrome.tabs.update(capture.sourceTabId, { active: true }).catch(() => {});
+  }
   const tab = await chrome.tabs.getCurrent();
   chrome.tabs.remove(tab.id);
 }
