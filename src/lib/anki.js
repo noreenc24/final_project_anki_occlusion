@@ -88,3 +88,30 @@ export async function findImageOcclusionModel() {
   }
   return { name: io.name, fields: io.flds.map((f) => f.name) };
 }
+
+// Save a file into Anki's media folder. `base64` is the file's bytes as base64 text
+// (without the "data:image/png;base64," prefix). Returns the filename Anki stored it under.
+export async function storeMediaFile(filename, base64) {
+  return invoke("storeMediaFile", { filename, data: base64 });
+}
+
+// Create one Image Occlusion note; Anki makes one card per {{cN::...}} in `occlusion`.
+// `model` is what findImageOcclusionModel() returned. Returns the new note's ID.
+export async function addImageOcclusionNote({ deck, model, imageFilename, occlusion }) {
+  // Fill fields by position, not by name: in the built-in note type, field 0 is Occlusion
+  // and field 1 is Image, whatever language Anki is in.
+  const [occlusionField, imageField] = model.fields;
+  return invoke("addNote", {
+    note: {
+      deckName: deck,
+      modelName: model.name,
+      fields: {
+        [occlusionField]: occlusion,
+        [imageField]: `<img src="${imageFilename}">`,
+      },
+      // AnkiConnect normally refuses a note whose first field matches an existing note's.
+      // Two different diagrams can have identical box layouts, so allow it.
+      options: { allowDuplicate: true },
+    },
+  });
+}

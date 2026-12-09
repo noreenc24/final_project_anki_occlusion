@@ -31,15 +31,30 @@
 //
 // Esc closes the tab at any point without sending anything.
 
+import { boxesToOcclusionField } from "../lib/occlusion.js";
+import {
+  requestPermission,
+  findImageOcclusionModel,
+  storeMediaFile,
+  addImageOcclusionNote,
+} from "../lib/anki.js";
+
 const hint = document.getElementById("hint");
 const canvas = document.getElementById("canvas");
 const ctx = canvas.getContext("2d");
 
 const countLabel = document.getElementById("count");
+const addButton = document.getElementById("add");
+const notice = document.getElementById("notice");
+const noticeText = document.getElementById("notice-text");
+const undoButton = document.getElementById("undo");
 
 const MIN_DRAG = 10; // image pixels. Smaller than this in both directions = a click, not a drag.
+const DECK = "Default"; // temporary: Step 7 replaces this with the deck dropdown
 
-let stage = null;     // "crop", then "mask". Stays null if there's no screenshot.
+// "crop" -> "mask" -> "sending" -> "done" (or back to "mask" if sending fails).
+// Stays null if there's no screenshot.
+let stage = null;
 let screenshot;       // the full screenshot (an <img>)
 let cropped;          // the cropped diagram, its own canvas. Later steps draw boxes on and upload this.
 let dragStart = null; // where the current drag began, in image pixels
@@ -73,7 +88,7 @@ if (!capture) {
 // ---------- Mouse and keyboard (crop: Step 3, mask: Step 4) ----------
 
 canvas.addEventListener("mousedown", (e) => {
-  if (!stage || e.button !== 0) return; // left button only, and only once an image is loaded
+  if ((stage !== "crop" && stage !== "mask") || e.button !== 0) return; // left button, editable stages only
   e.preventDefault(); // stop the browser from selecting text while dragging
   dragStart = toImagePixels(e);
   selection = null;
@@ -112,6 +127,8 @@ window.addEventListener("keydown", (e) => {
     closeEditor();
   } else if (e.key === "Enter" && stage === "crop" && !dragStart) {
     cropTo({ x: 0, y: 0, w: screenshot.naturalWidth, h: screenshot.naturalHeight });
+  } else if (e.key === "Enter" && stage === "mask" && !dragStart) {
+    sendToAnki();
   } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && stage === "mask") {
     e.preventDefault();
     undo();
@@ -119,6 +136,7 @@ window.addEventListener("keydown", (e) => {
 });
 
 document.getElementById("cancel").addEventListener("click", closeEditor);
+addButton.addEventListener("click", sendToAnki);
 
 // ---------- Drawing ----------
 
@@ -159,7 +177,8 @@ function cropTo({ x, y, w, h }) {
   history = [];
   draw();
   updateCount();
-  hint.textContent = "Drag a box over each label. Click a box to delete it. Ctrl/Cmd+Z undoes. Esc closes.";
+  hint.textContent =
+    "Drag a box over each label. Click a box to delete it. Ctrl/Cmd+Z undoes. Enter adds to Anki. Esc closes.";
 }
 
 // The cropped image, every box, and (while dragging) a dashed outline of the new box.
@@ -218,6 +237,50 @@ function undo() {
 
 function updateCount() {
   countLabel.textContent = boxes.length === 1 ? "1 box" : `${boxes.length} boxes`;
+  addButton.disabled = boxes.length === 0; // nothing to send without boxes
+}
+
+// ---------- Send to Anki (Step 6) ----------
+
+// Upload the crop, build the Occlusion text, and create the note. On any error, show it
+// and go back to the mask stage with the boxes untouched, so Enter can retry.
+async function sendToAnki() {
+  if (stage !== "mask" || boxes.length === 0) return;
+  stage = "sending"; // blocks drawing, undo, and a second Enter while we wait
+  addButton.disabled = true;
+  notice.hidden = true;
+  hint.textContent = "Sending to Anki…";
+
+  try {
+    await requestPermission();
+    const model = await findImageOcclusionModel();
+
+    // toDataURL gives "data:image/png;base64,iVBOR..."; Anki wants only the part after the comma.
+    const base64 = cropped.toDataURL("image/png").split(",")[1];
+    const imageFilename = await storeMediaFile(`pdf-occlusion-${Date.now()}.png`, base64);
+
+    // Boxes are in the cropped image's pixels; occlusion.js turns them into fractions.
+    const occlusion = boxesToOcclusionField(boxes, cropped.width, cropped.height);
+    await addImageOcclusionNote({ deck: DECK, model, imageFilename, occlusion });
+
+    stage = "done";
+    const cards = boxes.length === 1 ? "1 card" : `${boxes.length} cards`;
+    showNotice(`${cards} added to ${DECK}`);
+    hint.textContent = "Added. (Undo and closing the tab come in Step 7.) Esc closes.";
+  } catch (err) {
+    stage = "mask";
+    showNotice(err.message, { error: true });
+    hint.textContent = "Couldn't add the note. Fix the problem, then press Enter to try again. Esc closes.";
+    updateCount(); // turns Add back on
+  }
+}
+
+// The green notice (or red, for errors) above the bar.
+function showNotice(text, { error = false } = {}) {
+  noticeText.textContent = text;
+  notice.classList.toggle("error", error); // add the class if error is true, remove it if false
+  undoButton.hidden = true; // the Undo button comes in Step 7
+  notice.hidden = false;
 }
 
 // ---------- Helpers ----------
