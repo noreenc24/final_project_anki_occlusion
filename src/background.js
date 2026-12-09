@@ -17,3 +17,31 @@
 // RELATED FILES
 // manifest.json (declares the shortcut, permissions, and points to this file)
 // src/editor/editor.js (reads what this file saves)
+
+// The shortcut is registered as "_execute_action" in manifest.json, so pressing Alt+Shift+O
+// counts as clicking the toolbar icon. One listener handles both.
+chrome.action.onClicked.addListener(async (tab) => {
+  try {
+    // Screenshot of what's visible in the current window, as a "data:image/png;base64,..." string.
+    // PNG (not JPEG) keeps small label text sharp. Allowed because of the "activeTab" permission.
+    const screenshot = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "png" });
+
+    // Hand everything to the editor page. storage.session lives in memory and is cleared
+    // when Chrome closes. sourceTabId lets the editor return to this tab when it's done.
+    await chrome.storage.session.set({
+      capture: { screenshot, sourceTabId: tab.id, sourceUrl: tab.url },
+    });
+
+    // Open the editor right after the source tab. openerTabId groups them so closing the
+    // editor sends Chrome back to the source tab.
+    await chrome.tabs.create({
+      url: chrome.runtime.getURL("src/editor/editor.html"),
+      index: tab.index + 1,
+      openerTabId: tab.id,
+    });
+  } catch (err) {
+    // Fails on pages Chrome protects (chrome://, the Web Store) and on file:// PDFs unless
+    // "Allow access to file URLs" is turned on for this extension.
+    console.error("Capture failed:", err);
+  }
+});

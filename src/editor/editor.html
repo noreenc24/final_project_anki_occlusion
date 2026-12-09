@@ -12,3 +12,35 @@
   - A small notice area ("X cards added to Deck") with an Undo button.
   - Links to editor.css and editor.js (loaded as a module so it can import from src/lib/).
 -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Occlusion Editor</title>
+  <link rel="stylesheet" href="editor.css">
+  <!-- type="module" lets editor.js use import (for src/lib/) and top-level await. -->
+  <script type="module" src="editor.js"></script>
+</head>
+<body>
+  <div id="hint">Loading screenshot…</div>
+
+  <main id="stage">
+    <canvas id="canvas"></canvas>
+  </main>
+
+  <!-- Controls below are placeholders; later steps make them work. -->
+  <footer id="bar">
+    <label>Deck <select id="deck" disabled></select></label>
+    <button id="detect" disabled>Auto-detect labels</button>
+    <span id="count">0 boxes</span>
+    <span class="spacer"></span>
+    <button id="cancel">Cancel</button>
+    <button id="add" class="primary" disabled>Add</button>
+  </footer>
+
+  <div id="notice" hidden>
+    <span id="notice-text"></span>
+    <button id="undo">Undo</button>
+  </div>
+</body>
+</html>

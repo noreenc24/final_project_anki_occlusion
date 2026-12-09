@@ -10,3 +10,79 @@
   - Button and dropdown styles; a highlighted "Add" button.
   - The notice box (and a red version for errors).
 */
+
+/* Page = three rows: hint, canvas area (takes the leftover space), bar. */
+html, body {
+  margin: 0;
+  height: 100%;
+}
+body {
+  display: flex;
+  flex-direction: column;
+  font: 14px system-ui, sans-serif;
+  background: #2b2b2b;
+  color: #eee;
+}
+
+#hint {
+  padding: 8px 12px;
+  background: #1e1e1e;
+}
+
+/* min-height: 0 lets this flex row shrink below the canvas's natural size. */
+#stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px;
+}
+
+/* The canvas's width/height attributes are the image's real pixels. These rules only
+   shrink how big it LOOKS; a canvas keeps its aspect ratio when only max-* are set. */
+#canvas {
+  max-width: 100%;
+  max-height: 100%;
+  cursor: crosshair;
+  box-shadow: 0 0 0 1px #555;
+}
+
+#bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  background: #1e1e1e;
+}
+#bar .spacer { flex: 1; }
+
+button, select {
+  font: inherit;
+  padding: 4px 10px;
+  border: 1px solid #555;
+  border-radius: 4px;
+  background: #3a3a3a;
+  color: inherit;
+}
+button:disabled, select:disabled { opacity: 0.5; }
+button.primary {
+  background: #2f6fde;
+  border-color: #2f6fde;
+  font-weight: 600;
+}
+
+/* Notice box ("X cards added to Deck" + Undo), bottom-right above the bar. */
+#notice {
+  position: fixed;
+  right: 16px;
+  bottom: 56px;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 10px 14px;
+  border-radius: 6px;
+  background: #2e7d32;
+}
+#notice[hidden] { display: none; }
+#notice.error { background: #c62828; }
