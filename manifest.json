@@ -1,23 +1,23 @@
 {
   "manifest_version": 3,
-  "name": "PDF Occlusion Clipper",
+  "name": "Anki Image Occlusion Clipper",
   "version": "0.0.1",
-  "description": "Clip a diagram from a PDF in Chrome and turn it into Anki image occlusion cards.",
+  "description": "Clip any image, diagram, visual in Chrome and turn it into Anki image occlusion cards without leaving Chrome!",
 
-  "permissions": ["activeTab", "storage"],
+  "permissions": ["activeTab", "storage"], // temporary access for the user's active tab, storage for saving user's screenshot and user's last open deck
 
   "background": {
-    "service_worker": "src/background.js"
+    "service_worker": "src/background.js" 
   },
 
   "action": {
-    "default_title": "Clip diagram to Anki (Alt+Shift+O)"
+    "default_title": "Clip any image, diagram, visual to Anki (Alt+Shift+O)" // message shown when hovering over extension icon
   },
 
   "commands": {
     "_execute_action": {
       "suggested_key": { "default": "Alt+Shift+O" },
-      "description": "Screenshot this tab and open the occlusion editor"
+      "description": "Screenshot this tab and open the occlusion editor" 
     }
   }
 }

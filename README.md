@@ -1,54 +1,77 @@
-# PDF Occlusion Clipper
+# Anki Image Occlusion Clipper
 
-A Chrome extension that turns a diagram in a lecture PDF into Anki **image occlusion** cards, without opening Anki's editor.
+This is a Chrome extension that makes Anki image occlusion cards from anything on your screen (in Chrome), like a diagram in a lecture PDF or a figure on a web page, all without opening the Anki app!
 
-**User flow:** press **Alt+Shift+O** on a PDF → drag around the diagram → drag a box over each label (or click **Auto-detect labels**) → **Enter**. Anki makes one card per box using its built-in Image Occlusion note type. A notice shows "X cards added to [Deck]" with Undo, then the tab closes and you're back on the PDF.
+Press Alt+Shift+O (⌥⇧O on Mac), drag around the diagram/visual on your screen, cover each label with a box (or click Auto-detect labels), and press Enter. The extension adds a note to Anki's built-in Image Occlusion note type, and Anki makes one card per box.
 
-> **Status:** architecture only. Every file describes its role and what goes in it; the code gets written step by step (below).
+## System requirements
+
+- Google Chrome
+- Anki desktop 23.10 or later (because this version added the built-in Image Occlusion note type)
+- The AnkiConnect add-on for Anki (code `2055492159`)
+- Node.js 18 or later (only to run the tests)
+
+## Setup instructions
+
+1. In Anki, install AnkiConnect: Tools → Add-ons → Get Add-ons, enter `2055492159`, then restart Anki.
+2. In Anki, open Tools → Manage Note Types and check that "Image Occlusion" is listed. If it isn't, click Add and choose "Add: Image Occlusion".
+3. In Chrome, go to `chrome://extensions`, turn on Developer mode, click Load unpacked, and select this folder.
+4. Go to `chrome://extensions/shortcuts` and check that the extension has Alt+Shift+O. Chrome leaves it blank if another extension already uses that shortcut; set it by hand in that case.
+5. Optional: to clip from PDFs saved on your computer (`file://` URLs), open the extension's Details on `chrome://extensions` and turn on "Allow access to file URLs".
+
+## Usage / Sample user workflow 
+
+1. Open Anki and leave it running.
+2. On any page, press Alt+Shift+O (⌥⇧O on Mac) or click the extension's toolbar icon. A new tab opens with a screenshot of the page.
+3. Drag around the diagram to crop it, or press Enter to keep the whole screenshot.
+4. Drag a box over each label you want hidden, or click Auto-detect labels. Click a box to delete it; Ctrl/Cmd+Z undoes.
+5. Pick a deck and press Enter (or click Add). The first time, Anki asks whether to allow the extension. Click Yes.
+6. A notice shows how many cards were added, with an Undo button. After 4 seconds the tab closes and you're back on the original page.
+
+Press Esc at any point to close the editor without sending anything.
+
+## Running the tests
+
+```
+npm test
+```
+
+This runs the unit tests for `src/lib/occlusion.js` with Node's built-in test runner (nothing needs to be installed first).
 
 ## Project structure
 
 ```
-manifest.json            Extension settings: permissions, shortcut, toolbar button
-src/background.js        Takes the tab screenshot and opens the editor
+manifest.json            Extension settings: permissions, keyboard shortcut, toolbar button
+package.json             Defines `npm test` (no dependencies)
+src/background.js        Takes the screenshot and opens the editor tab
 src/editor/editor.html   Editor page layout
 src/editor/editor.css    Editor styling
-src/editor/editor.js     Crop, draw/delete boxes, undo, send to Anki, notice
-src/lib/anki.js          All AnkiConnect calls
+src/editor/editor.js     Crop, draw/delete/undo boxes, deck dropdown, send to Anki, Undo
+src/lib/anki.js          All communication with AnkiConnect
 src/lib/occlusion.js     Converts boxes to Anki's Occlusion field format
-src/lib/ocr.js           Auto-detect labels (stretch goal)
+src/lib/ocr.js           Auto-detect labels
 test/occlusion.test.js   Unit tests for occlusion.js
 ```
 
-## How the pieces connect
+## How it works 
 
 ```
-PDF tab ──(Alt+Shift+O / toolbar)──▶ background.js ──(screenshot via storage.session)──▶ editor page
-editor.js ──▶ occlusion.js (format)   editor.js ──▶ ocr.js (detect)   editor.js ──▶ anki.js ──▶ AnkiConnect ──▶ Anki
+page ──(Alt+Shift+O)──▶ background.js ──(screenshot in chrome.storage.session)──▶ editor tab
+
+editor.js ──▶ occlusion.js   boxes in pixels → Occlusion field text
+editor.js ──▶ ocr.js         finds labels for Auto-detect
+editor.js ──▶ anki.js ──▶ AnkiConnect (http://127.0.0.1:8765) ──▶ Anki
 ```
 
-## Build plan (one step at a time)
+`background.js` screenshots the visible tab and hands it to the editor through `chrome.storage.session`. The editor does all the interactive work. When you send, it uploads the cropped image to Anki's media folder and creates one note whose Occlusion field lists each box as a fraction of the image size. Only `anki.js` talks to Anki.
 
-Each step ends with something you can try in Chrome. Reload the extension on `chrome://extensions` after each change.
+## Known limitations
 
-| Step | Build | Files | Done when |
-|---|---|---|---|
-| 0 | Load the empty extension | `manifest.json` | It shows up in `chrome://extensions` with no errors |
-| 1 | Shortcut + screenshot | `manifest.json`, `background.js` | Alt+Shift+O on a **PDF** opens a new tab *(day-one check: screenshot works on PDFs)* |
-| 2 | Show the screenshot | `editor.html`, `editor.css`, `editor.js` | The new tab shows the screenshot, scaled to fit |
-| 3 | Crop | `editor.js` | Dragging selects the diagram; Enter uses the whole image |
-| 4 | Draw / delete / undo boxes | `editor.js` | Drag draws, click deletes, Ctrl+Z undoes, count updates |
-| 4b | Occlusion format + tests | `occlusion.js`, `test/occlusion.test.js`, `package.json` | `npm test` passes |
-| 5 | Talk to Anki | `anki.js` | Approval prompt appears in Anki; deck list loads *(day-one check)* |
-| 6 | Send the card | `editor.js` | Enter creates a real Image Occlusion note; Anki shows its edit button *(day-one check)* |
-| 7 | Deck dropdown, notice, Undo, close tab | `editor.js` | Last deck remembered; Undo deletes the note; tab returns to the PDF |
-| 8 | Auto-detect labels *(stretch)* | `ocr.js`, `editor.js` | Button adds boxes over most labels |
+- Anki desktop has to be running, because AnkiConnect is a local server inside Anki.
+- Only the visible part of the page is captured. Scroll so the whole diagram is on screen first.
+- Chrome doesn't let extensions capture its own pages (`chrome://...`) or the Chrome Web Store.
+- The first time, the deck dropdown preselects "Default". After that it remembers the last deck you used.
+- Auto-detect can miss labels or box text that isn't a label, so check the boxes before sending.
 
-**Nice-to-haves after step 7:** hide-all/hide-one toggle · PDF URL in Back Extra · save cards when Anki is closed.
-
-## Setup (each user)
-
-1. **AnkiConnect:** in Anki desktop, Tools → Add-ons → Get Add-ons → code `2055492159` → restart Anki.
-2. **Image Occlusion note type** (Anki 23.10+): Tools → Manage Note Types → check *Image Occlusion* exists; if not, Add → *Add: Image Occlusion*.
-3. **Load the extension:** `chrome://extensions` → Developer mode on → **Load unpacked** → pick this folder.
-4. **First use:** keep Anki open and approve the extension when Anki asks.
+## Authors
+Noreen Chen, John Loncke
