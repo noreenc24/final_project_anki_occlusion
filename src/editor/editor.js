@@ -285,9 +285,9 @@ async function sendToAnki() {
   }
 }
 
-// ---------- Deck dropdown and Undo (Step 7) ----------
+// ---------- Deck dropdown and Undo sending cards to Anki (Step 7) ----------
 
-// Fill the deck dropdown from Anki and preselect the last deck used ("Default" the first time).
+// fills the deck dropdown from Anki, preselects the last deck selected by user ("Default" the first time)
 async function loadDecks() {
   const { lastDeck } = await chrome.storage.local.get("lastDeck"); // undefined until the first send
   let names;
@@ -295,20 +295,20 @@ async function loadDecks() {
     await requestPermission();
     names = await deckNames();
   } catch (err) {
-    // Anki isn't reachable. Offer the remembered deck so you can keep working;
+    // if Anki isn't reachable, show the last deck user sent cards to
     // pressing Enter will show this same error until Anki is open.
     names = [lastDeck ?? FIRST_USE_DECK];
     showNotice(err.message, { error: true });
   }
 
-  // new Option(text, value) makes an <option>; replaceChildren swaps them all in at once.
+  // fill in each dropdown option with a deck
   deckSelect.replaceChildren(...names.map((name) => new Option(name, name)));
   // The remembered deck if it still exists, else "Default", else whatever comes first.
   deckSelect.value = [lastDeck, FIRST_USE_DECK].find((d) => names.includes(d)) ?? names[0];
   deckSelect.disabled = stage === "sending" || stage === "done";
 }
 
-// Delete the note we just added and go back to editing the same boxes.
+// deletes the note user just added, goes back to editing the same boxes.
 async function undoLastNote() {
   if (stage !== "done") return;
   clearTimeout(closeTimer); // stay open: you're probably about to fix something
@@ -316,18 +316,18 @@ async function undoLastNote() {
   try {
     await deleteNotes([lastNoteId]);
     stage = "mask";
-    showNotice("Note deleted from Anki. Edit the boxes or deck, then press Enter to add again.");
+    showNotice("Note deleted from Anki. Edit the boxes or deck, then press Enter or click Add to send card(s) again.");
     hint.textContent = MASK_HINT;
     deckSelect.disabled = false;
     updateCount(); // turns Add button back on
   } catch (err) {
-    stage = "done"; // the note still exists; let them try Undo again
+    stage = "done"; // the note still exists; let user try Undo again
     showNotice(`Couldn't undo: ${err.message}`, { error: true, undo: true });
     hint.textContent = "The note is still in Anki. Try Undo again, or press Esc to leave it.";
   }
 }
 
-// The green notice (or red, for errors) above the bar, optionally with the Undo button.
+// The green notice (or red, for errors) above the bar, optionally with the Undo button
 function showNotice(text, { error = false, undo = false } = {}) {
   noticeText.textContent = text;
   notice.classList.toggle("error", error); // add the class if error is true, remove it if false
@@ -335,11 +335,9 @@ function showNotice(text, { error = false, undo = false } = {}) {
   notice.hidden = false;
 }
 
-// ---------- Helpers ----------
+// ---------- Helper functions (cropping, drawing boxes, and closing editor tab) ----------
 
-// Mouse position (CSS pixels on screen) -> image pixels, clamped to the image's edges.
-// The canvas is shown smaller than its real size, so scale by real size / displayed size.
-// That ratio also covers Retina screens, where the screenshot has 2 pixels per CSS pixel.
+// converts user's mouse CSS pixels to pixels on the image
 function toImagePixels(e) {
   const rect = canvas.getBoundingClientRect();
   const x = ((e.clientX - rect.left) * canvas.width) / rect.width;
@@ -350,11 +348,12 @@ function toImagePixels(e) {
   };
 }
 
+// calculates how many image pixels correspond to 1 CSS pixel, so outlines of lines look the same at any window size or zoom
 function imagePixelsPerCssPixel() {
   return canvas.width / canvas.getBoundingClientRect().width;
 }
 
-// The rectangle between two corner points, whichever direction you dragged.
+// turns two corner points of user's drag into a rectangle
 function rectBetween(a, b) {
   return {
     x: Math.min(a.x, b.x),
@@ -364,17 +363,21 @@ function rectBetween(a, b) {
   };
 }
 
+// keeps a value within a min/max range, used to keep mouse coordinates inside the image
 function clamp(value, min, max) {
   return Math.min(Math.max(value, min), max);
 }
 
-// Close this editor tab. Used by Esc and Cancel at any stage; nothing is sent to Anki.
-// Switches to the page the screenshot came from first, so you always land back on it.
+// closes editor tab in 2 scenarios:
+// (1) used by Esc and Cancel at any stage so that nothing is sent to Anki,
+// (2) and also used when editor tab auto-closes after sending cards to Anki
 async function closeEditor() {
+
   if (capture) {
-    // .catch: if you closed the PDF tab meanwhile, just close the editor.
+    // switch the user back to the page the screenshot came from first, so user returns to original workflow
     await chrome.tabs.update(capture.sourceTabId, { active: true }).catch(() => {});
   }
-  const tab = await chrome.tabs.getCurrent();
-  chrome.tabs.remove(tab.id);
+  
+  const tab = await chrome.tabs.getCurrent(); // get the id of the current tab (which is the editor tab)
+  chrome.tabs.remove(tab.id); // close the editor tab
 }
