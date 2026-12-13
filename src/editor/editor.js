@@ -42,7 +42,8 @@ const FIRST_USE_DECK = "Default"; // Anki's "Default" deck is preselected until 
 const CLOSE_DELAY_MS = 2000; // how long "cards added" message (and Undo button) remains before editor tab closes
 const MASK_HINT =
   "Drag a box over label(s), and click a box to delete it! Ctrl/Cmd+Z to undo. Enter adds to Anki. Esc closes.";
-
+const DELETE_HINT =
+  "Delete mode: Drag over boxes to erase them. Press D or Esc to return to draw mode.";
 // the editor tab's working memory
 let stage = null; // null until screenshot is loaded (then "crop", "mask", "sending", or "done")
 let screenshot; // the full screenshot (an <img>)
@@ -131,7 +132,7 @@ window.addEventListener("mouseup", (e) => {
 // - Esc closes, 
 // - Enter adds to Anki, 
 // - Ctrl/Cmd+Z undoes the last box change
-window.addEventListener("keydown", (e) => {x
+window.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
     if (stage === "mask" && deleteMode) {
       setDeleteMode(false);
@@ -289,26 +290,6 @@ function deleteBoxesIn(rect) {
   updateCount();
 }
 
-// function setDeleteMode(active) {
-//   deleteMode = active;
-//   deleteModeButton.classList.toggle("active", active);
-//   if (stage === "mask") {
-//     hint.textContent = active ? DELETE_HINT : MASK_HINT;
-//   }
-// }
-
-// Delete every box overlapping `rect` as a single undoable step.
-// function deleteBoxesIn(rect) {
-//   const remaining = boxes.filter((b) => !overlaps(b, rect));
-//   if (remaining.length === boxes.length) {
-//     draw(); // nothing overlapped; just clear the dashed selection outline
-//     return;
-//   }
-//   history.push(boxes.slice());
-//   boxes = remaining;
-//   draw();
-//   updateCount();
-// }
 
 // Restore the list from before the last add or delete
 function undo() {
