@@ -289,26 +289,26 @@ function deleteBoxesIn(rect) {
   updateCount();
 }
 
-function setDeleteMode(active) {
-  deleteMode = active;
-  deleteModeButton.classList.toggle("active", active);
-  if (stage === "mask") {
-    hint.textContent = active ? DELETE_HINT : MASK_HINT;
-  }
-}
+// function setDeleteMode(active) {
+//   deleteMode = active;
+//   deleteModeButton.classList.toggle("active", active);
+//   if (stage === "mask") {
+//     hint.textContent = active ? DELETE_HINT : MASK_HINT;
+//   }
+// }
 
 // Delete every box overlapping `rect` as a single undoable step.
-function deleteBoxesIn(rect) {
-  const remaining = boxes.filter((b) => !overlaps(b, rect));
-  if (remaining.length === boxes.length) {
-    draw(); // nothing overlapped; just clear the dashed selection outline
-    return;
-  }
-  history.push(boxes.slice());
-  boxes = remaining;
-  draw();
-  updateCount();
-}
+// function deleteBoxesIn(rect) {
+//   const remaining = boxes.filter((b) => !overlaps(b, rect));
+//   if (remaining.length === boxes.length) {
+//     draw(); // nothing overlapped; just clear the dashed selection outline
+//     return;
+//   }
+//   history.push(boxes.slice());
+//   boxes = remaining;
+//   draw();
+//   updateCount();
+// }
 
 // Restore the list from before the last add or delete
 function undo() {

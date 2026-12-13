@@ -4,7 +4,7 @@
   "version": "0.0.1",
   "description": "Clip any image, diagram, visual in Chrome and turn it into Anki image occlusion cards without leaving Chrome!",
 
-  "permissions": ["activeTab", "storage"], // temporary access for the user's active tab, storage for saving user's screenshot and user's last open deck
+  "permissions": ["activeTab", "storage"],
 
   "content_security_policy": {
     "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
@@ -15,7 +15,7 @@
   },
 
   "action": {
-    "default_title": "Clip any image, diagram, visual to Anki (Alt+Shift+O)" // message shown when hovering over extension icon
+    "default_title": "Clip any image, diagram, visual to Anki (Alt+Shift+O)"
   },
 
   "commands": {
