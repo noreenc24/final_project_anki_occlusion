@@ -72,6 +72,11 @@ button.primary {
   font-weight: 600;
 }
 
+#delete-mode.active {
+  background: #c62828;
+  border-color: #ef5350;
+  font-weight: 600;
+}
 /* Notice box ("X cards added to Deck" + Undo), bottom-right above the bar. */
 #notice {
   position: fixed;

@@ -32,6 +32,7 @@
 // Esc closes the tab at any point without sending anything.
 
 import { boxesToOcclusionField } from "../lib/occlusion.js";
+import { detectLabels, preloadOcr, terminateOcr } from "../lib/ocr.js";
 import {
   requestPermission,
   deckNames,
@@ -51,13 +52,16 @@ const notice = document.getElementById("notice");
 const noticeText = document.getElementById("notice-text");
 const undoButton = document.getElementById("undo");
 const deckSelect = document.getElementById("deck");
+const detectButton = document.getElementById("detect");
+const deleteModeButton = document.getElementById("delete-mode");
 
 const MIN_DRAG = 10; // image pixels. Smaller than this in both directions = a click, not a drag.
 const FIRST_USE_DECK = "Default"; // preselected until you've sent a card once (every Anki profile has it)
 const CLOSE_DELAY_MS = 4000; // how long the "cards added" notice (and its Undo) stays before the tab closes
 const MASK_HINT =
   "Drag a box over each label. Click a box to delete it. Ctrl/Cmd+Z undoes. Enter adds to Anki. Esc closes.";
-
+const DELETE_HINT =
+  "DELETE MODE: Drag over boxes to erase them, or click a box. Press D or Esc to return to draw mode.";
 // "crop" -> "mask" -> "sending" -> "done" (or back to "mask" if sending fails).
 // Stays null if there's no screenshot.
 let stage = null;
@@ -69,7 +73,8 @@ let boxes = [];       // the occlusion boxes, [{ x, y, w, h }, ...] in the cropp
 let history = [];     // copies of `boxes` from before each change, newest last (for undo)
 let lastNoteId = null; // ID of the note we just added, for the Undo button
 let closeTimer = null; // the pending auto-close, so Undo can cancel it
-
+let deleteMode = false; // true when dragging erases overlapping boxes instead of adding
+let shiftErasing = false; // true for a one-off Shift+drag erase
 // STEP 2: Load the screenshot
 
 // Read what background.js saved. Module scripts allow await at the top level.
@@ -92,6 +97,7 @@ if (!capture) {
   stage = "crop";
   hint.textContent = "Drag around the diagram to crop it, or press Enter to use the whole screenshot. Esc closes.";
   loadDecks(); // no await: the screenshot is usable while Anki answers
+  preloadOcr(); // warm up WASM worker in the background while user crops
 }
 
 // ---------- Mouse and keyboard (crop: Step 3, mask: Step 4) ----------
@@ -101,6 +107,7 @@ canvas.addEventListener("mousedown", (e) => {
   e.preventDefault(); // stop the browser from selecting text while dragging
   dragStart = toImagePixels(e);
   selection = null;
+  shiftErasing = stage === "mask" && e.shiftKey;
 });
 
 // Listen on window, not the canvas, so the drag keeps working past the image's edge.
@@ -119,9 +126,13 @@ window.addEventListener("mouseup", (e) => {
 
   const isClick = rect.w < MIN_DRAG && rect.h < MIN_DRAG; // barely moved
   const isBox = rect.w >= MIN_DRAG && rect.h >= MIN_DRAG; // big enough both ways
+  const erasing = deleteMode || shiftErasing;
+  shiftErasing = false;
 
   if (stage === "crop" && isBox) {
     cropTo(rect); // you chose "crop on release": no confirm step
+  } else if (stage === "mask" && isBox && erasing) {
+    deleteBoxesIn(rect);
   } else if (stage === "mask" && isBox) {
     addBox(rect);
   } else if (stage === "mask" && isClick) {
@@ -133,11 +144,25 @@ window.addEventListener("mouseup", (e) => {
 
 window.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
-    closeEditor();
+    if (stage === "mask" && deleteMode) {
+      setDeleteMode(false);
+    } else {
+      closeEditor();
+    }
   } else if (e.key === "Enter" && stage === "crop" && !dragStart) {
     cropTo({ x: 0, y: 0, w: screenshot.naturalWidth, h: screenshot.naturalHeight });
   } else if (e.key === "Enter" && stage === "mask" && !dragStart) {
     sendToAnki();
+  } else if (
+    stage === "mask" &&
+    !dragStart &&
+    !e.ctrlKey &&
+    !e.metaKey &&
+    !e.altKey &&
+    e.key.toLowerCase() === "d"
+  ) {
+    e.preventDefault();
+    setDeleteMode(!deleteMode);
   } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
     e.preventDefault();
     if (stage === "mask") undo(); // undo the last box change
@@ -151,6 +176,12 @@ undoButton.addEventListener("click", undoLastNote);
 // After picking a deck, give the keyboard back to the page so Enter sends instead of
 // reopening the dropdown.
 deckSelect.addEventListener("change", () => deckSelect.blur());
+detectButton.addEventListener("click", autoDetectLabels);
+deleteModeButton.addEventListener("click", () => {
+  setDeleteMode(!deleteMode);
+  deleteModeButton.blur(); // keep Enter working for sending to Anki
+});
+window.addEventListener("pagehide", () => terminateOcr());
 
 // ---------- Drawing ----------
 
@@ -189,6 +220,9 @@ function cropTo({ x, y, w, h }) {
   stage = "mask";
   boxes = [];
   history = [];
+  detectButton.disabled = false;
+  deleteModeButton.disabled = false;
+  setDeleteMode(false);
   draw();
   updateCount();
   hint.textContent = MASK_HINT;
@@ -208,8 +242,13 @@ function drawMaskStage() {
   }
 
   if (selection && selection.w > 0 && selection.h > 0) {
+    const erasing = deleteMode || shiftErasing;
     ctx.setLineDash([6 * px, 4 * px]);
-    ctx.strokeStyle = "#4da3ff";
+    if (erasing) {
+      ctx.fillStyle = "rgba(255, 82, 82, 0.2)";
+      ctx.fillRect(selection.x, selection.y, selection.w, selection.h);
+    }
+    ctx.strokeStyle = erasing ? "#ff5252" : "#4da3ff";
     ctx.lineWidth = 2 * px;
     ctx.strokeRect(selection.x, selection.y, selection.w, selection.h);
     ctx.setLineDash([]); // back to solid lines for next time
@@ -240,6 +279,27 @@ function deleteBoxAt(p) {
   updateCount();
 }
 
+function setDeleteMode(active) {
+  deleteMode = active;
+  deleteModeButton.classList.toggle("active", active);
+  if (stage === "mask") {
+    hint.textContent = active ? DELETE_HINT : MASK_HINT;
+  }
+}
+
+// Delete every box overlapping `rect` as a single undoable step.
+function deleteBoxesIn(rect) {
+  const remaining = boxes.filter((b) => !overlaps(b, rect));
+  if (remaining.length === boxes.length) {
+    draw(); // nothing overlapped; just clear the dashed selection outline
+    return;
+  }
+  history.push(boxes.slice());
+  boxes = remaining;
+  draw();
+  updateCount();
+}
+
 // Restore the list from before the last add or delete.
 function undo() {
   if (history.length === 0) return;
@@ -253,6 +313,46 @@ function updateCount() {
   addButton.disabled = boxes.length === 0; // nothing to send without boxes
 }
 
+async function autoDetectLabels() {
+  if (stage !== "mask") return;
+  setDeleteMode(false);
+
+  detectButton.disabled = true;
+  const prevText = detectButton.textContent;
+  detectButton.textContent = "Detecting…";
+  notice.hidden = true;
+
+  try {
+    // Pass `cropped` (the clean image canvas), NOT `canvas` (which has orange box overlays)
+    const detected = await detectLabels(cropped);
+
+    // Skip any detected box that overlaps an existing box (user-drawn or previously detected)
+    const fresh = detected.filter((d) => !boxes.some((existing) => overlaps(d, existing)));
+
+    if (fresh.length === 0) {
+      showNotice(
+        detected.length === 0
+          ? "No text labels found. Drag boxes manually over labels."
+          : "All detected labels are already covered."
+      );
+      return;
+    }
+
+    history.push(boxes.slice()); // Single undo snapshot for Ctrl/Cmd+Z
+    boxes.push(...fresh);
+    draw();
+    updateCount();
+  } catch (err) {
+    showNotice(`Auto-detect failed: ${err.message}`, { error: true });
+  } finally {
+    detectButton.textContent = prevText;
+    detectButton.disabled = stage !== "mask";
+  }
+}
+
+function overlaps(a, b) {
+  return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+}
 // ---------- Send to Anki (Step 6) ----------
 
 // Upload the crop, build the Occlusion text, and create the note. On any error, show it
@@ -262,6 +362,9 @@ async function sendToAnki() {
   stage = "sending"; // blocks drawing, undo, and a second Enter while we wait
   addButton.disabled = true;
   deckSelect.disabled = true;
+  detectButton.disabled = true;
+  deleteModeButton.disabled = true;
+  setDeleteMode(false);
   notice.hidden = true;
   hint.textContent = "Sending to Anki…";
   const deck = deckSelect.value;
@@ -291,6 +394,8 @@ async function sendToAnki() {
     showNotice(err.message, { error: true });
     hint.textContent = "Couldn't add the note. Fix the problem, then press Enter to try again. Esc closes.";
     deckSelect.disabled = false;
+    detectButton.disabled = false;
+    deleteModeButton.disabled = false;
     updateCount(); // turns Add back on
   }
 }
@@ -329,6 +434,8 @@ async function undoLastNote() {
     showNotice("Note deleted from Anki. Edit the boxes or deck, then press Enter to add again.");
     hint.textContent = MASK_HINT;
     deckSelect.disabled = false;
+    detectButton.disabled = false;
+    deleteModeButton.disabled = false;
     updateCount(); // turns Add back on
   } catch (err) {
     stage = "done"; // the note still exists; let them try Undo again

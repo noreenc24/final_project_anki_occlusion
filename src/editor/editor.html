@@ -18,6 +18,7 @@
   <meta charset="utf-8">
   <title>Occlusion Editor</title>
   <link rel="stylesheet" href="editor.css">
+  <script src="../../vendor/tesseract/tesseract.min.js"></script>
   <!-- type="module" lets editor.js use import (for src/lib/) and top-level await. -->
   <script type="module" src="editor.js"></script>
 </head>
@@ -32,6 +33,7 @@
   <footer id="bar">
     <label>Deck <select id="deck" disabled></select></label>
     <button id="detect" disabled>Auto-detect labels</button>
+    <button id="delete-mode" disabled>Delete mode (D)</button>
     <span id="count">0 boxes</span>
     <span class="spacer"></span>
     <button id="cancel">Cancel</button>
