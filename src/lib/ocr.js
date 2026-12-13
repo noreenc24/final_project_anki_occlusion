@@ -1,33 +1,21 @@
-// ocr.js — "Auto-detect labels" (stretch goal)
+// ocr.js supports auto-detection of labels
 //
-// ROLE
-// Find text labels in the cropped diagram and return boxes for them.
-// The editor only needs detectLabels(canvas) -> [{ x, y, w, h }] in image pixels,
-// so everything about OCR stays inside this file.
-//
-// WHAT GOES HERE (Step 8 in README — build after the main flow works end to end)
-// 1. Bundle Tesseract.js inside the extension (extensions can't load code from the web).
-// 2. Enlarge the image 2x before recognizing text.
-// 3. Use sparse-text mode (page segmentation mode 11) — built for scattered labels.
-// 4. Drop low-confidence words and single characters.
-// 5. Merge nearby words on the same line into one box ("Lateral" + "cord").
-// 6. Pad each box by a few pixels so the label is fully hidden.
-// 7. Return boxes in the original image's pixels.
-// ocr.js — "Auto-detect labels"
-//
-// ROLE
-// Find text labels in the cropped diagram and return boxes for them.
-// The editor only needs detectLabels(canvas) -> [{ x, y, w, h }] in image pixels.
-// ocr.js — "Auto-detect labels"
-//
-// ROLE
-// Find text labels in the cropped diagram and return boxes for them.
-// The editor only needs detectLabels(canvas) -> [{ x, y, w, h }] in image pixels,
-// so everything about OCR stays inside this file.
+// Its job is to:
+// 1. Find text labels in the cropped diagram, and create boxes for them.
+// Becaue we can't load code from the web in the extension, we store the tesseract.js files 
+// inside the extension itself. 
+// Logic: 
+// 1. Preload the local Tesseract worker, while user is cropping 
+// 2. Scale smaller crops up, and runs sparse-text OCR. 
+// 3. Filters out any low-confidence noise and merges adjacent words on the same line, 
+// pads each box, and returns the coordinates in original image pixels. 
 
-const TARGET_LONG_EDGE = 2400; // Adaptive scaling target for crisp small text without Retina memory spikes
-const MIN_CONFIDENCE = 55;     // Tune down to 50 if faint labels are missed
-const SINGLE_CHAR_CONF = 80;   // Higher bar for 1-char labels ("A", "1") to reject stray lines
+
+
+//we tune minimum down confidence to around 50 if faint labels are missed, and have a higher bar for 1-char labels ("A", "1") to reject stray lines.
+const TARGET_LONG_EDGE = 2400; 
+const MIN_CONFIDENCE = 55;     
+const SINGLE_CHAR_CONF = 80;   
 const PAD_PX = 3;
 
 let workerPromise = null;
@@ -48,11 +36,10 @@ function getWorker() {
         corePath: chrome.runtime.getURL("vendor/tesseract/"),
         langPath: chrome.runtime.getURL("vendor/tesseract/"),
         workerBlobURL: false,
-        cacheMethod: "none", // Files are already local in the extension package
-        // gzip: false,      // Uncomment if you vendored uncompressed eng.traineddata
+        cacheMethod: "none",
       });
 
-      // Sparse-text mode (PSM 11) — built for scattered diagram labels
+      //Sparse-text mode (PSM 11) is built specifically for scattered diagram labels diagram labels
       await worker.setParameters({
         tessedit_pageseg_mode: Tesseract.PSM.SPARSE_TEXT,
       });
@@ -66,12 +53,12 @@ function getWorker() {
   return workerPromise;
 }
 
-// Optional: Call when editor.html opens to warm up WASM in the background
+//start loading OCR engine while the user is cropping
 export function preloadOcr() {
   getWorker().catch(() => {});
 }
 
-// Optional: Call on pagehide to free WASM memory when the editor tab closes
+//shut down the background worker and free memory when the editor tab closes
 export async function terminateOcr() {
   if (!workerPromise) return;
   const p = workerPromise;
@@ -80,15 +67,15 @@ export async function terminateOcr() {
     const worker = await p;
     await worker.terminate();
   } catch {
-    // Ignore cleanup errors if worker never finished initializing
+    //if the worker never finished loading, we ignore any cleanup errors
   }
 }
 
-// Detect text labels on `canvas` and return [{ x, y, w, h }] in `canvas` pixels.
+//detect any text labels on canvas, and return [{ x, y, w, h }] in canvas pixels.
 export async function detectLabels(canvas) {
   const worker = await getWorker();
 
-  // Adaptive scale: enlarge small crops up to 2x, avoid blowing up already-huge Retina crops
+  //only enlarge small crops for readibility, leave larger images
   const longEdge = Math.max(canvas.width, canvas.height);
   const scale = Math.min(2, Math.max(1, TARGET_LONG_EDGE / longEdge));
 
@@ -103,7 +90,7 @@ export async function detectLabels(canvas) {
   const { data } = await worker.recognize(scaledCanvas);
   const rawWords = extractWords(data);
 
-  // Filter noise while keeping single-character alphanumeric labels ("A", "1")
+  //filter noise and low-confidence matches, and then scale boxes back down
   const words = rawWords
     .filter((w) => {
       const clean = w.text.trim();
@@ -120,7 +107,7 @@ export async function detectLabels(canvas) {
 
   const merged = mergeHorizontalWords(words);
 
-  // Pad each box and clamp to original canvas boundaries
+  //add padding and ensure that boxes stay inside image bounds
   return merged.map((b) => {
     const x = Math.max(0, Math.round(b.x - PAD_PX));
     const y = Math.max(0, Math.round(b.y - PAD_PX));
@@ -130,7 +117,7 @@ export async function detectLabels(canvas) {
   });
 }
 
-// Supports both Tesseract.js v5 (data.words) and v6 (nested blocks -> paragraphs -> lines -> words)
+//records whether tesseract returns a flat list of 'words' or nested 'blocks'
 function extractWords(data) {
   if (Array.isArray(data.words)) return data.words;
   const words = [];
@@ -146,7 +133,7 @@ function extractWords(data) {
   return words;
 }
 
-// Order-independent horizontal merge for multi-word labels on the same baseline
+//merges words sitting on the same horizontal line into a single box
 function mergeHorizontalWords(words) {
   const boxes = words.map((w) => ({ ...w }));
   let changed = true;
@@ -175,6 +162,6 @@ function mergeHorizontalWords(words) {
     }
   }
 
-  // Sort top-to-bottom, left-to-right so c1, c2, ... follow natural reading order
+  //sort top-to-bottom, left-to-right so c1, c2, ... follow natural reading order
   return boxes.sort((a, b) => a.y - b.y || a.x - b.x);
 }
