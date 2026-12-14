@@ -71,10 +71,10 @@ editor.js ──▶ anki.js ──▶ AnkiConnect (http://127.0.0.1:8765) ──
 
 ## Known limitations
 
-- The Anki desktop app has to be running, because AnkiConnect is a local server inside Anki.
-- Only the visible part of the page is captured, so users have to scroll so the whole diagram/visual is on their screen first.
+- The Anki desktop app has to be running for the extension to work because AnkiConnect is a local server inside Anki.
+- Only the visible part of the page is captured in the screenshot, so users have to scroll so the whole diagram/visual is on their screen first.
 - Chrome doesn't let extensions capture its own pages (`chrome://...`) or the Chrome Web Store.
-- The first time, the deck dropdown preselects "Default". After that it remembers the last deck the user selected.
+- The first time, the deck dropdown preselects "Default". Afterwards, it remembers the last deck the user selected.
 - Auto-detect can miss labels or box text that isn't a label, so users need to check the boxes before sending to Anki.
 
 ## Authors
