@@ -41,7 +41,7 @@ const MIN_DRAG = 10; // minimum image pixels the user needs to drag to make a bo
 const FIRST_USE_DECK = "Default"; // Anki's "Default" deck is preselected until user has sent a card to another deck
 const CLOSE_DELAY_MS = 2000; // how long "cards added" message (and Undo button) remains before editor tab closes
 const MASK_HINT =
-  "Drag a box over label(s), and click a box to delete it! Ctrl/Cmd+Z to undo. Enter adds to Anki. Esc closes.";
+  "Step 2: Drag boxes over labels. Click boxes to delete. Ctrl/Cmd+Z to undo.";
 const DELETE_HINT =
   "Delete mode: Drag over boxes to erase them. Press D or Esc to return to draw mode.";
 // the editor tab's working memory
@@ -72,7 +72,7 @@ if (!capture) {
   drawCropStage();
 
   stage = "crop";
-  hint.textContent = "Drag around the diagram to crop it, or press Enter to use the whole screenshot. Esc closes.";
+  hint.textContent = "Step 1: Drag to crop it. Enter to use the whole screenshot. Esc closes.";
   loadDecks(); // fills the dropdown with the user's Anki decks, preselecting the last deck used (or Default deck)
   preloadOcr(); // warm up WASM worker in the background while user crops
 }

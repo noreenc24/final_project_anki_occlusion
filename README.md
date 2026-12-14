@@ -54,6 +54,7 @@ src/lib/anki.js          All communication with AnkiConnect
 src/lib/occlusion.js     Converts boxes to Anki's Occlusion field format
 src/lib/ocr.js           Auto-detect labels
 test/occlusion.test.js   Unit tests for occlusion.js
+vendor/tesseract/        Tesseract.js OCR engine, bundled locally (extensions can't load code from the web)
 ```
 
 ## How different files are connected
