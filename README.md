@@ -1,4 +1,4 @@
-# Anki Chrome Extension: Image Occlusion Clipper
+# Crop to Card: Anki Image Occlusion Chrome Extension
 
 This is a Chrome extension that makes Anki image occlusion cards from anything on your screen (in Chrome), like a diagram in a lecture PDF or a figure on a web page, all without leaving Chrome or using the Anki app's editor directly.
 
